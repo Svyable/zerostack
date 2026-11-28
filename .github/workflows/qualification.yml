@@ -1,0 +1,53 @@
+name: Real model qualification (Linux CPU)
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BACKEND_REV: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
+      MODEL_SHA: 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
+          path: .qualification-upstream
+          persist-credentials: false
+      - name: Build pinned CPU backend
+        run: |
+          test "$(git -C .qualification-upstream rev-parse HEAD)" = "$BACKEND_REV"
+          cmake -S .qualification-upstream -B .qualification-upstream/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_CUDA=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF
+          cmake --build .qualification-upstream/build --target llama-cli --parallel 2
+      - name: Stage licensed synthetic test fixture
+        run: |
+          mkdir -p qualification-results
+          curl --fail --location --retry 3 --max-time 300 --output "$RUNNER_TEMP/smollm2.gguf" https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf
+          echo "$MODEL_SHA  $RUNNER_TEMP/smollm2.gguf" | sha256sum --check
+      - name: Run smoke in isolated network namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$PWD/.qualification-upstream/build/bin/llama-cli"
+          backend_sha="$(sha256sum "$backend" | cut -d' ' -f1)"
+          python_path="$(command -v python)"
+          printf '%s\n' "$BACKEND_REV" > qualification-results/backend-revision.txt
+          sudo unshare --net -- runuser -u "$(id -un)" -- ip -o link show > qualification-results/network-interfaces.txt
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 | tee qualification-results/smoke.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-cpu-qualification
+          path: qualification-results/
+          if-no-files-found: warn
+          retention-days: 14
