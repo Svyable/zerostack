@@ -42,8 +42,7 @@ jobs:
           backend_sha="$(sha256sum "$backend" | cut -d' ' -f1)"
           python_path="$(command -v python)"
           printf '%s\n' "$BACKEND_REV" > qualification-results/backend-revision.txt
-          sudo unshare --net -- runuser -u "$(id -un)" -- ip -o link show > qualification-results/network-interfaces.txt
-          sudo unshare --net -- runuser -u "$(id -un)" -- "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 | tee qualification-results/smoke.json
+          sudo unshare --net -- runuser -u "$(id -un)" -- bash -c 'set -e; ip -o link show > qualification-results/network-interfaces.txt; exec "$@"' _ "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 | tee qualification-results/smoke.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
