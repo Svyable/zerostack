@@ -36,6 +36,7 @@ def main(argv=None):
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--model-sha256", type=sha256, required=True)
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--diagnostics-dir", type=Path, help="opt-in raw output for the fixed synthetic prompt only")
     args = parser.parse_args(argv)
     if args.timeout < 1:
         parser.error("timeout must be positive")
@@ -64,11 +65,19 @@ def main(argv=None):
                     "--context", "512", "--gpu-layers", "0", "--timeout", str(args.timeout),
                 ], cwd=Path(__file__).resolve().parents[1], capture_output=True,
                     timeout=args.timeout + 10, check=False)
+                if args.diagnostics_dir is not None:
+                    args.diagnostics_dir.mkdir(parents=True, exist_ok=True)
+                    (args.diagnostics_dir / "synthetic-stdout.log").write_bytes(result.stdout)
+                    (args.diagnostics_dir / "synthetic-stderr.log").write_bytes(result.stderr)
                 report.update(exit_code=result.returncode,
                               stdout_bytes=len(result.stdout),
                               stderr_bytes=len(result.stderr),
                               process_smoke_pass=(result.returncode == 0 and bool(result.stdout.strip())))
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
+                if args.diagnostics_dir is not None:
+                    args.diagnostics_dir.mkdir(parents=True, exist_ok=True)
+                    (args.diagnostics_dir / "synthetic-stdout.log").write_bytes(exc.stdout or b"")
+                    (args.diagnostics_dir / "synthetic-stderr.log").write_bytes(exc.stderr or b"")
                 report.update(exit_code=124, process_smoke_pass=False)
             report["elapsed_seconds"] = round(time.monotonic() - start, 3)
         print(json.dumps(report, indent=2, sort_keys=True))
