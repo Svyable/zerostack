@@ -42,7 +42,18 @@ jobs:
           backend_sha="$(sha256sum "$backend" | cut -d' ' -f1)"
           python_path="$(command -v python)"
           printf '%s\n' "$BACKEND_REV" > qualification-results/backend-revision.txt
-          sudo unshare --net -- runuser -u "$(id -un)" -- bash -c 'set -e; ip -o link show > qualification-results/network-interfaces.txt; exec "$@"' _ "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 | tee qualification-results/smoke.json
+          # The pinned CLI uses a private HTTP server on loopback. Bring up
+          # only lo inside the new namespace; do not attach any external interface.
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip -4 route show)"
+            test -z "$(ip -6 route show default)"
+            ip -o link show >&2
+            ip route show table all >&2
+            exec runuser -u "$1" -- env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy "${@:2}"
+          ' _ "$(id -un)" "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 --diagnostics-dir qualification-results 2>qualification-results/namespace.log | tee qualification-results/smoke.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
