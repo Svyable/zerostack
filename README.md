@@ -1,1 +1,40 @@
-# zerostack
+# ZeroStack
+
+**A bastion of local intelligence.** Intelligence without mandatory infrastructure.
+
+ZeroStack is an early-stage, Apache-2.0 local-first AI project by Svyable. The first milestone is a portable command-line interface for local inference, not a new inference kernel or finished desktop application.
+
+## Quick start (developer preview)
+
+Requires Python 3.10+ and a trusted, locally installed [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) CLI build supporting `--offline` and `--single-turn`. Obtain a compatible GGUF model separately; verify its provenance, checksum and license. No model, runtime binary or Python dependency is downloaded by ZeroStack.
+
+From this repository, run:
+
+```sh
+python -m zerostack doctor
+python -m zerostack run --backend "/path/to/llama-cli" --model "/path/to/model.gguf" --prompt-file prompt.txt
+```
+
+On Windows, use `py -3` in place of `python` if needed and provide the path to `llama-cli.exe`. Create prompt.txt with your question first. Paths containing spaces must be quoted. If the executable is already on PATH, omit --backend. The doctor command reports the host and executable discovery; it does not certify model or hardware compatibility.
+
+The runner defaults to CPU-only, 2,048 context tokens, 256 generated tokens, and a 300-second timeout. Use `--gpu-layers 99` to opt into GPU offload on a compatible backend build. No automatic fallback to a remote API. Output is the backend's console output, not a structured API response.
+
+## Privacy boundary
+
+ZeroStack has no network client, telemetry, account system or automatic downloader. It requests offline mode from the trusted external runtime and uses explicit local model and prompt paths. It strips inherited llama.cpp option variables, does not pass prompt contents on the command line, and does not write transcripts. This is **not** a network sandbox: the operating system and selected backend must be trusted; use OS-level network restrictions for air-gapped deployments. Backend diagnostics can contain sensitive data. Files on remotely mounted storage are not necessarily private.
+
+## Platform goals
+
+Windows, Linux and macOS on x86-64 and ARM64; CPU-first and optional accelerated execution. The CI matrix exercises the wrapper on three operating systems, not real-model inference or every CPU/GPU combination. See [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
+
+## Development
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+## Provenance
+
+Inspired by [alesha-pro/llm.asm](https://github.com/alesha-pro/llm.asm), an MIT-licensed x86-64 assembly inference experiment. No upstream assembly source has been incorporated in this initial implementation. The external llama.cpp runtime is independently MIT-licensed. Any future incorporation must preserve third-party notices and track exact revisions. Model licenses are separate.
+
+ZeroStack's existing Apache-2.0 license governs our code. We plan to monetize supported integrations and enterprise deployment rather than restricting basic local inference.
