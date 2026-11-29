@@ -70,6 +70,20 @@ jobs:
             test -z "$(ip -6 route show default)"
             exec runuser -u "$1" -- "${@:2}"
           ' _ "$(id -un)" "$python_path" -m zerostack.session --backend "$backend" --model "$RUNNER_TEMP/smollm2.gguf" --context 512 --tokens 16 --prompt-file "$RUNNER_TEMP/structured-prompt.txt" | tee qualification-results/structured.json
+      - name: Verify streaming generation and latency in isolated namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$PWD/.qualification-upstream/build/bin/llama-server"
+          python_path="$(command -v python)"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip -4 route show)"
+            test -z "$(ip -6 route show default)"
+            exec runuser -u "$1" -- "${@:2}"
+          ' _ "$(id -un)" "$python_path" -m zerostack.session --backend "$backend" --model "$RUNNER_TEMP/smollm2.gguf" --context 512 --tokens 16 --prompt-file "$RUNNER_TEMP/structured-prompt.txt" --profile | tee qualification-results/streaming.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
