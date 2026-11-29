@@ -28,7 +28,7 @@ jobs:
         run: |
           test "$(git -C .qualification-upstream rev-parse HEAD)" = "$BACKEND_REV"
           cmake -S .qualification-upstream -B .qualification-upstream/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_CUDA=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF
-          cmake --build .qualification-upstream/build --target llama-cli --parallel 2
+          cmake --build .qualification-upstream/build --target llama-cli llama-server --parallel 2
       - name: Stage licensed synthetic test fixture
         run: |
           mkdir -p qualification-results
@@ -54,6 +54,22 @@ jobs:
             ip route show table all >&2
             exec runuser -u "$1" -- env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy "${@:2}"
           ' _ "$(id -un)" "$python_path" tools/qualify.py --backend "$backend" --backend-sha256 "$backend_sha" --model "$RUNNER_TEMP/smollm2.gguf" --model-sha256 "$MODEL_SHA" --timeout 120 --diagnostics-dir qualification-results 2>qualification-results/namespace.log | tee qualification-results/smoke.json
+      - name: Verify structured local generation in isolated namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$PWD/.qualification-upstream/build/bin/llama-server"
+          sha256sum "$backend" > qualification-results/server-sha256.txt
+          printf '%s\n' 'Write a short sentence about a bird.' > "$RUNNER_TEMP/structured-prompt.txt"
+          python_path="$(command -v python)"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip -4 route show)"
+            test -z "$(ip -6 route show default)"
+            exec runuser -u "$1" -- "${@:2}"
+          ' _ "$(id -un)" "$python_path" -m zerostack.session --backend "$backend" --model "$RUNNER_TEMP/smollm2.gguf" --context 512 --tokens 16 --prompt-file "$RUNNER_TEMP/structured-prompt.txt" | tee qualification-results/structured.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
