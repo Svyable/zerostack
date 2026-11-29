@@ -1,3 +1,4 @@
+import argparse
 import json
 import tempfile
 import unittest
@@ -34,7 +35,7 @@ class TuningTests(unittest.TestCase):
 
     def test_invalid_input(self):
         for value in ("1,1", "-1,2", "abc"):
-            with self.assertRaises(ValueError if False else __import__("argparse").ArgumentTypeError):
+            with self.assertRaises(argparse.ArgumentTypeError):
                 csv_ints(value)
         with self.assertRaises(ValueError):
             rank([], float("nan"))
