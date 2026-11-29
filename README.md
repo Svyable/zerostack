@@ -19,6 +19,17 @@ On Windows, use `py -3` in place of `python` if needed and provide the path to `
 
 The runner defaults to CPU-only, 2,048 context tokens, 256 generated tokens, and a 300-second timeout. Use `--gpu-layers 99` to opt into GPU offload on a compatible backend build. No automatic fallback to a remote API. Output is the backend's console output, not a structured API response.
 
+## Structured local inference (developer preview)
+
+Use a trusted local llama-server build from the pinned qualification revision for prompts that must be treated strictly as data. The older llama-cli adapter is for trusted prompts only: upstream CLI slash commands can read files or enumerate paths. Prefer the structured session.
+
+```sh
+python -m zerostack.session --backend "/path/to/llama-server" --model "/path/to/model.gguf" --prompt-file prompt.txt
+python -m zerostack.session --backend "/path/to/llama-server" --model "/path/to/model.gguf" --evaluate
+```
+
+The session starts an authenticated loopback-only server, loads the model once for a batch, validates structured completion token counts and stops the owned process on exit. No shell, remote endpoint selection, proxy routing, web UI, or tool execution is provided. The API key is ephemeral and passed via the child environment. The session trusts the selected local binary and its dependencies; it is not protection against malicious local processes, nor a network sandbox. The per-socket timeout is not a strict whole-request deadline. Model output is untrusted. Quality evaluation uses public development fixtures, not held-out evidence. Server logs are suppressed by default; no transcript is written.
+
 ## Privacy boundary
 
 ZeroStack has no network client, telemetry, account system or automatic downloader. It requests offline mode from the trusted external runtime and uses explicit local model and prompt paths. It strips inherited llama.cpp option variables, does not pass prompt contents on the command line, and does not write transcripts. This is **not** a network sandbox: the operating system and selected backend must be trusted; use OS-level network restrictions for air-gapped deployments. Backend diagnostics can contain sensitive data. Files on remotely mounted storage are not necessarily private.
