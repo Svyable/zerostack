@@ -95,6 +95,9 @@ class Session:
                     raise ValueError("local server exited during startup")
                 try:
                     # Unlike /health, the models endpoint requires authentication.
+                    health = request(self.port, self.key, "/health", min(2, max(.1, deadline-time.monotonic())))
+                    if not isinstance(health, dict) or health.get("status") != "ok":
+                        raise ValueError("local model not ready")
                     models = request(self.port, self.key, "/v1/models", min(2, max(.1, deadline-time.monotonic())))
                     if isinstance(models, dict) and models.get("data") and self.process.poll() is None:
                         return self
