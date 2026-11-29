@@ -12,6 +12,7 @@ import time
 
 from zerostack.cli import backend_env, backend_path, local_file, positive, integer
 from zerostack.quality import CASES, score
+from zerostack.streaming import stream_request
 
 MAX_RESPONSE = 4 * 1024 * 1024
 
@@ -109,17 +110,25 @@ class Session:
             self.close()
             raise
 
-    def generate(self, prompt, tokens=256):
+    def payload(self, prompt, tokens):
         if self.process is None or self.process.poll() is not None:
             raise ValueError("local session is not running")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 256 * 1024:
             raise ValueError("invalid or oversized prompt")
         if type(tokens) is not int or not 0 < tokens < self.context:
             raise ValueError("token limit must be below context size")
+        return {"messages": [{"role": "user", "content": prompt}],
+                "max_tokens": tokens, "temperature": 0, "seed": 42, "stream": False}
+
+    def generate(self, prompt, tokens=256):
         data = request(self.port, self.key, "/v1/chat/completions", self.timeout,
-                       {"messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": tokens, "temperature": 0, "seed": 42, "stream": False})
+                       self.payload(prompt, tokens))
         return completion(data, tokens)
+
+    def stream(self, prompt, tokens=256, on_text=None):
+        payload = self.payload(prompt, tokens)
+        payload.update(stream=True, stream_options={"include_usage": True})
+        return stream_request(self.port, self.key, payload, self.timeout, tokens, on_text)
 
     def close(self):
         if self.process is not None:
@@ -155,10 +164,15 @@ def main(argv=None):
     parser.add_argument("--gpu-layers", type=integer, default=0)
     parser.add_argument("--timeout", type=positive, default=120)
     parser.add_argument("--tokens", type=positive, default=128)
+    delivery = parser.add_mutually_exclusive_group()
+    delivery.add_argument("--stream", action="store_true", help="emit visible text as it arrives; metrics on stderr")
+    delivery.add_argument("--profile", action="store_true", help="stream internally and emit JSON latency metrics")
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--prompt-file", type=Path)
     modes.add_argument("--evaluate", action="store_true")
     args = parser.parse_args(argv)
+    if args.evaluate and (args.stream or args.profile):
+        parser.error("streaming options require --prompt-file")
     try:
         with Session(args.backend, args.model, args.context, args.gpu_layers, args.timeout) as session:
             if args.evaluate:
@@ -169,7 +183,16 @@ def main(argv=None):
                 prompt = stream.read(256 * 1024 + 1)
             if len(prompt) > 256 * 1024:
                 raise ValueError("oversized prompt")
-            print(json.dumps(session.generate(prompt.decode("utf-8"), args.tokens), ensure_ascii=False))
+            text = prompt.decode("utf-8")
+            if args.stream:
+                result = session.stream(text, args.tokens, lambda chunk: print(chunk, end="", flush=True))
+                print()
+                result.pop("answer")
+                print(json.dumps(result), file=sys.stderr)
+            elif args.profile:
+                print(json.dumps(session.stream(text, args.tokens), ensure_ascii=False))
+            else:
+                print(json.dumps(session.generate(text, args.tokens), ensure_ascii=False))
             return 0
     except (OSError, ValueError, http.client.HTTPException, subprocess.TimeoutExpired) as exc:
         print("Local inference failed: " + str(exc), file=sys.stderr)
