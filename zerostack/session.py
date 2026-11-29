@@ -1,0 +1,179 @@
+"""Managed local llama-server session; prompts are data, never CLI commands."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+
+from zerostack.cli import backend_env, backend_path, local_file, positive, integer
+from zerostack.quality import CASES, score
+
+MAX_RESPONSE = 4 * 1024 * 1024
+
+
+def available_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def server_env(key):
+    env = {k: v for k, v in backend_env().items()
+           if k.upper() not in {"LLAMA_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}}
+    env["LLAMA_API_KEY"] = key
+    return env
+
+
+def request(port, key, path, timeout, payload=None):
+    # Direct numeric loopback connection: no DNS, redirect handling, or proxy discovery.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        conn.request("GET" if body is None else "POST", path, body=body,
+                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError("local server returned HTTP " + str(response.status))
+        data = response.read(MAX_RESPONSE + 1)
+        if len(data) > MAX_RESPONSE:
+            raise ValueError("local response exceeds size limit")
+        return json.loads(data)
+    finally:
+        conn.close()
+
+
+def completion(data, limit):
+    if not isinstance(data, dict):
+        raise ValueError("invalid completion")
+    choices = data.get("choices")
+    usage = data.get("usage")
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(usage, dict):
+        raise ValueError("missing structured generation evidence")
+    choice = choices[0]
+    message = choice.get("message") if isinstance(choice, dict) else None
+    tokens = usage.get("completion_tokens")
+    if type(tokens) is not int or not 0 < tokens <= limit:
+        raise ValueError("invalid generated token count")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+        raise ValueError("missing assistant content")
+    if message.get("role") != "assistant" or choice.get("finish_reason") not in {"stop", "length"}:
+        raise ValueError("incomplete or unsupported generation")
+    return {"answer": message["content"], "completion_tokens": tokens,
+            "finish_reason": choice["finish_reason"]}
+
+
+class Session:
+    def __init__(self, backend, model, context=4096, gpu_layers=0, timeout=120):
+        self.backend = backend_path(backend)
+        self.model = local_file(model)
+        with self.model.open("rb") as stream:
+            if self.model.suffix.lower() != ".gguf" or stream.read(4) != b"GGUF":
+                raise ValueError("expected local GGUF model")
+        self.context, self.gpu_layers, self.timeout = context, gpu_layers, timeout
+        self.key = secrets.token_urlsafe(32)
+        self.port = None
+        self.process = None
+
+    def __enter__(self):
+        self.port = available_port()
+        command = [self.backend, "--model", str(self.model), "--offline",
+                   "--host", "127.0.0.1", "--port", str(self.port),
+                   "--ctx-size", str(self.context), "--gpu-layers", str(self.gpu_layers),
+                   "--parallel", "1", "--no-webui"]
+        self.process = subprocess.Popen(command, shell=False, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        env=server_env(self.key))
+        deadline = time.monotonic() + self.timeout
+        try:
+            while time.monotonic() < deadline:
+                if self.process.poll() is not None:
+                    raise ValueError("local server exited during startup")
+                try:
+                    # Unlike /health, the models endpoint requires authentication.
+                    models = request(self.port, self.key, "/v1/models", min(2, max(.1, deadline-time.monotonic())))
+                    if isinstance(models, dict) and models.get("data") and self.process.poll() is None:
+                        return self
+                except (OSError, ValueError, http.client.HTTPException):
+                    pass
+                time.sleep(.1)
+            raise ValueError("local server readiness timed out")
+        except BaseException:
+            self.close()
+            raise
+
+    def generate(self, prompt, tokens=256):
+        if self.process is None or self.process.poll() is not None:
+            raise ValueError("local session is not running")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 256 * 1024:
+            raise ValueError("invalid or oversized prompt")
+        if type(tokens) is not int or not 0 < tokens < self.context:
+            raise ValueError("token limit must be below context size")
+        data = request(self.port, self.key, "/v1/chat/completions", self.timeout,
+                       {"messages": [{"role": "user", "content": prompt}],
+                        "max_tokens": tokens, "temperature": 0, "seed": 42, "stream": False})
+        return completion(data, tokens)
+
+    def close(self):
+        if self.process is not None:
+            process, self.process = self.process, None
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def evaluate(session, tokens=128):
+    outputs, counts = {}, {}
+    for name, (prompt, _) in CASES.items():
+        result = session.generate(prompt, tokens)
+        outputs[name] = result["answer"]
+        counts[name] = result["completion_tokens"]
+    return {"quality": score(outputs), "completion_tokens_by_case": counts,
+            "generation_verified_by_backend": True,
+            "network_isolation_verified": False}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", required=True, help="trusted local llama-server executable")
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--context", type=positive, default=4096)
+    parser.add_argument("--gpu-layers", type=integer, default=0)
+    parser.add_argument("--timeout", type=positive, default=120)
+    parser.add_argument("--tokens", type=positive, default=128)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--prompt-file", type=Path)
+    modes.add_argument("--evaluate", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        with Session(args.backend, args.model, args.context, args.gpu_layers, args.timeout) as session:
+            if args.evaluate:
+                result = evaluate(session, args.tokens)
+                print(json.dumps(result, indent=2))
+                return 0 if result["quality"]["development_gate_pass"] else 1
+            with args.prompt_file.open("rb") as stream:
+                prompt = stream.read(256 * 1024 + 1)
+            if len(prompt) > 256 * 1024:
+                raise ValueError("oversized prompt")
+            print(json.dumps(session.generate(prompt.decode("utf-8"), args.tokens), ensure_ascii=False))
+            return 0
+    except (OSError, ValueError, http.client.HTTPException, subprocess.TimeoutExpired) as exc:
+        print("Local inference failed: " + str(exc), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
