@@ -25,7 +25,11 @@ ZeroStack has no network client, telemetry, account system or automatic download
 
 ## Platform goals
 
-Windows, Linux and macOS on x86-64 and ARM64; CPU-first and optional accelerated execution. The CI matrix exercises the wrapper on three operating systems, not real-model inference or every CPU/GPU combination. See [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
+Current Windows 11 and Linux on x86-64/ARM64, and current macOS on Apple Silicon; CPU fallback and optional accelerated execution. Intel Mac and older operating systems are best-effort, not release targets. The CI matrix exercises the wrapper on three operating systems, not real-model inference or every CPU/GPU combination. See [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
+
+## Performance
+
+See [modern hardware and quality-first performance policy](docs/PERFORMANCE.md) for repeatable throughput benchmarking and model-quality release gates.
 
 ## Development
 
