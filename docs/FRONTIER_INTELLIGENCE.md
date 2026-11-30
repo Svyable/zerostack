@@ -1,0 +1,39 @@
+# Frontier intelligence acquisition — 2026-11-29
+
+Status: research queue, not a qualified catalog. No upstream weights, code, dependencies or execution permissions are added. Keep the existing evidence-based selector; this list cannot be used as selection evidence. Record immutable upstream revisions, artifact digests, notices, licenses (including training/output rights), runtime compatibility and actual measurements before promotion.
+
+## Candidate experiments in priority order
+
+| ID | Candidate / primary source | Hypothesis | Comparison |
+|---|---|---|---|
+| F01 | [Bonsai 8B GGUF](https://huggingface.co/prism-ml/Bonsai-8B-gguf), [Prism runtime](https://github.com/PrismML-Eng/llama.cpp) | Published 1-bit artifact is 1.16 GB; compact models could improve access on low-memory devices | Qwen3.5-9B and Gemma 4 E4B with measured peak memory, held-out accuracy and latency |
+| F02 | [OpenSet LLM](https://github.com/opensetlabs/openset-llm) | CPU-specific kernels can improve sustained throughput | Same model/quantization, upstream llama.cpp and ik_llama.cpp; AVX2 and AVX-512 independently; no unsupported ISA execution |
+| F03 | [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) | Repacking and low-bit kernels improve CPU/hybrid inference | Upstream on compatible identical GGUF; separate format changes from kernel changes |
+| F04 | [Gemma 4 26B A4B](https://huggingface.co/google/gemma-4-26B-A4B-it), [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) | Sparse experts reduce active compute, not necessarily resident memory | [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) and [Gemma 4 31B](https://huggingface.co/google/gemma-4-31B-it) dense baselines |
+| F05 | [DFlash](https://github.com/z-lab/dflash), [paper](https://arxiv.org/abs/2602.06036) | Block drafting accelerates target generation with verification | Same model, decoding policy and task with drafting off/on; include acceptance, draft memory, TTFT, total latency and output distribution |
+| F06 | [TurboQuant+ research fork](https://github.com/okgoogle13/llama-cpp-turboquant) | Compressed KV cache extends useful context under memory constraints | FP16 or supported reference cache at 4K/16K/32K tokens; multi-document retrieval, exact extraction and abstention |
+| F07 | [vllm.cpp](https://github.com/localai-org/vllm.cpp) | Native scheduling and cache reuse reduce repeat-request cost | Current persistent session; cold/warm TTFT, single-user and concurrent load, resource bounds |
+| F08 | [BitNet](https://github.com/microsoft/BitNet) | Native ternary computation may improve energy and memory efficiency | Bonsai and conventional small models at matched task quality |
+| F09 | [MLX LM](https://github.com/ml-explore/mlx-lm) | Apple-specific kernels improve unified-memory utilization | Metal GGUF on same machine; account for quantization differences |
+
+Reference models: [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it), [gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b). All are unqualified. The dense 27–31B and sparse 26–35B classes require enough memory for total weights, KV cache, scratch space and OS reserve; active parameters do not determine resident size. Do not infer platform support from publisher claims.
+
+## Own-model track
+
+Working research name: ZeroStack Student (not a product announcement). Start with an existing modifiable base, not frontier pretraining. Evaluate [Olmo 3 7B base](https://huggingface.co/allenai/Olmo-3-1025-7B) for traceability and [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) for compactness. Compare with untouched instruct checkpoints where available.
+
+- T0: build an independently held-out, versioned acceptance suite for local document grounding, structured tool requests, arithmetic, coding, abstention and privacy. Freeze scoring before training. Split by source, task family and template; check near duplicates. Never train on evaluation answers. Sandbox generated code.
+- T1: create a small rights-cleared training set with provenance, deterministic programmatic answers and validated tool traces. Suggested pilot: 2,000 train examples, 200 validation examples and 300 separate held-out examples; adjust after data audit. No customer documents or secrets. Retain data license and generation configuration.
+- T2: compare untouched instruct, supervised LoRA/QLoRA via [Unsloth](https://github.com/unslothai/unsloth) or [PEFT](https://github.com/huggingface/peft), and retrieval/tool augmentation without changing weights. Use a common device, prompts, context and sampling settings; report accuracy by domain, critical failures, memory and end-to-end latency. Record training GPU-hours and seeds.
+- T3: compare verified teacher traces with [MiniOPD](https://github.com/thu-nics/mini-opd) and [verl OPD](https://github.com/verl-project/verl/tree/main/examples/on_policy_distillation_trainer). Only use teachers and data with suitable derivative/output rights. Logit distillation needs access to teacher probabilities and compatible tokenization/alignment; text-only teachers support response distillation, not automatically logit matching.
+- T4: investigate multi-teacher distillation using [MiMo V2.6 Flash MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD) as a reference and [DeepSeek V4.1 Flash 1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) as a possible high-capacity teacher. Neither is a low-memory default. Teacher output must pass independent checks; avoid transferring hallucinations and repeated tool calls.
+- T5: export adapter/merged checkpoint to a supported quantized format, compare with pre-quantization student, retain model card, lineage and license. Fail closed if the existing quality selector has no eligible result.
+- T6: optional independent from-scratch research using [nanochat](https://github.com/karpathy/nanochat), [Parameter Golf](https://github.com/openai/parameter-golf) and [OLMo-core](https://github.com/allenai/OLMo-core). Study shared weights, data efficiency, optimizer choices and quantization-aware training. Parameter Golf evaluates language compression under a 16 MB artifact budget, not assistant intelligence; do not extrapolate its scores to ZeroStack capability.
+
+Additional research: [Microsoft OPCD](https://github.com/microsoft/LMOps/tree/main/opcd) (archived repository, research reference only) tests training a student from a context-augmented teacher. Explore compiling stable workflows into weights rather than memorizing users' private documents. [SpecForge](https://github.com/sgl-project/SpecForge) is a reference for training speculative drafters separately from the target model.
+
+## Evidence and promotion
+
+Each experiment must retain exact artifact and code revisions, licenses, build flags, host/ISA/accelerator, available memory, suite version, sampling/template, seeds and raw results. Use at least three repeat runs with fixed context and report minimum/median decode, TTFT, task wall time, peak RAM/VRAM and quality. Preserve no-network execution with staged artifacts; verify network enforcement independently. Compare only comparable configurations, and separate quality and throughput metrics from smoke results. Report failed and unsupported combinations. No new backend becomes default or bundled until the existing release gates, supply-chain review, and measured benefits pass. Record actual artifacts separately in the selector's evidence format described in [MODEL_SELECTION.md](MODEL_SELECTION.md).
+
+First execution order: F01 vs compact baseline, F02/F03 on actual CPU hardware, then F04/F05 on capable hardware. T0/T1 can proceed in parallel without making large model downloads mandatory. No model has been trained, no new benchmark measured, and no license clearance completed by this document.

@@ -37,6 +37,12 @@ On Windows use `py -3` in place of `python` and point `--backend` at `llama-serv
 
 `ask` prints JSON with the answer, the steps taken and the citations. A citation is kept only if the model was actually shown that source during the run; invented ones are dropped and `all_citations_grounded` turns false. That checks grounding, not correctness: `answer_quality_verified` is always false.
 
+## Streaming and measured optimization
+
+Use `python -m zerostack.session --backend SERVER --model MODEL --prompt-file PROMPT --stream` for incremental text, or `--profile` for JSON response latency and throughput. These timings exclude model startup and distinguish first visible text from backend decoding. Interrupted streams fail rather than reporting success.
+
+Use `python -m zerostack.tune` for bounded thread and GPU-layer sweeps, and `python -m zerostack.compare_models` for paired development evaluation. See [tuning](docs/TUNING.md), [compact model comparison](docs/COMPACT_MODEL_EXPERIMENT.md) and [frontier research](docs/FRONTIER_INTELLIGENCE.md). Benchmark recommendations are not automatic production settings; quality and memory need separate verification.
+
 ## How `ask` stays contained
 
 - The model never supplies a file path. `search` returns numbered sources (`S1`, `S2`, ...) from the folder you named, and `read` only expands a source the model has already seen.
@@ -62,7 +68,7 @@ The sizing estimate is weights (average bits per weight for the quantization) pl
 
 ## Privacy boundary
 
-ZeroStack has no network client, telemetry, account system or automatic downloader. It requests offline mode from the trusted external runtime and uses explicit local model and prompt paths. It strips inherited llama.cpp option variables and proxy settings, does not pass prompt contents on the command line, and writes no transcripts. A saved retrieval index (`zerostack index --out`) contains copies of your text, so store it where the source files would be acceptable.
+ZeroStack uses a direct loopback-only HTTP client for local inference. It has no telemetry, account system or automatic downloader. It requests offline mode from the trusted external runtime and uses explicit local model and prompt paths. It strips inherited llama.cpp option variables and proxy settings, does not pass prompt contents on the command line, and writes no transcripts. A saved retrieval index (`zerostack index --out`) contains copies of your text, so store it where the source files would be acceptable.
 
 This is **not** a network sandbox: the operating system and selected backend must be trusted; use OS-level network restrictions for air-gapped deployments. The llama-cli adapter (`zerostack run`) is for trusted prompts only, because upstream CLI slash commands can read files; prefer the structured session and `ask`. Backend diagnostics can contain sensitive data. Model output is untrusted. See the [security policy](SECURITY.md).
 
