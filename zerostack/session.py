@@ -17,6 +17,24 @@ from zerostack.streaming import stream_request
 MAX_RESPONSE = 4 * 1024 * 1024
 
 
+MAX_PROMPT = 256 * 1024
+ROLES = {"system", "user", "assistant"}
+
+
+def checked_messages(messages):
+    if not isinstance(messages, list) or not messages or len(messages) > 64:
+        raise ValueError("expected 1 to 64 chat messages")
+    size = 0
+    for message in messages:
+        if not isinstance(message, dict) or set(message) != {"role", "content"} \
+                or message["role"] not in ROLES or not isinstance(message["content"], str):
+            raise ValueError("invalid chat message")
+        size += len(message["content"].encode("utf-8"))
+    if size > MAX_PROMPT:
+        raise ValueError("conversation exceeds size limit")
+    return messages
+
+
 def available_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -126,8 +144,23 @@ class Session:
                 "max_tokens": tokens, "temperature": 0, "seed": 42, "stream": False}
 
     def generate(self, prompt, tokens=256):
-        data = request(self.port, self.key, "/v1/chat/completions", self.timeout,
-                       self.payload(prompt, tokens))
+        self.payload(prompt, tokens)
+        return self.chat([{"role": "user", "content": prompt}], tokens)
+
+    def chat(self, messages, tokens=256, schema=None):
+        """Multi-turn completion. schema (a JSON Schema object) constrains output."""
+        if self.process is None or self.process.poll() is not None:
+            raise ValueError("local session is not running")
+        if type(tokens) is not int or not 0 < tokens < self.context:
+            raise ValueError("token limit must be below context size")
+        payload = {"messages": checked_messages(messages), "max_tokens": tokens,
+                   "temperature": 0, "seed": 42, "stream": False}
+        if schema is not None:
+            if not isinstance(schema, dict):
+                raise ValueError("schema must be a JSON object")
+            payload["response_format"] = {"type": "json_schema",
+                                          "json_schema": {"name": "zerostack", "schema": schema}}
+        data = request(self.port, self.key, "/v1/chat/completions", self.timeout, payload)
         return completion(data, tokens)
 
     def stream(self, prompt, tokens=256, on_text=None):
