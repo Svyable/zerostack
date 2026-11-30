@@ -69,13 +69,16 @@ def completion(data, limit):
 
 
 class Session:
-    def __init__(self, backend, model, context=4096, gpu_layers=0, timeout=120):
+    def __init__(self, backend, model, context=4096, gpu_layers=0, timeout=120, threads=None):
         self.backend = backend_path(backend)
         self.model = local_file(model)
         with self.model.open("rb") as stream:
             if self.model.suffix.lower() != ".gguf" or stream.read(4) != b"GGUF":
                 raise ValueError("expected local GGUF model")
         self.context, self.gpu_layers, self.timeout = context, gpu_layers, timeout
+        if threads is not None and (type(threads) is not int or threads < 1):
+            raise ValueError("threads must be positive")
+        self.threads = threads
         self.key = secrets.token_urlsafe(32)
         self.port = None
         self.process = None
@@ -86,6 +89,8 @@ class Session:
                    "--host", "127.0.0.1", "--port", str(self.port),
                    "--ctx-size", str(self.context), "--gpu-layers", str(self.gpu_layers),
                    "--parallel", "1", "--no-webui"]
+        if self.threads is not None:
+            command.extend(["--threads", str(self.threads)])
         self.process = subprocess.Popen(command, shell=False, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                         env=server_env(self.key))
@@ -163,6 +168,7 @@ def main(argv=None):
     parser.add_argument("--context", type=positive, default=4096)
     parser.add_argument("--gpu-layers", type=integer, default=0)
     parser.add_argument("--timeout", type=positive, default=120)
+    parser.add_argument("--threads", type=positive, help="explicit backend generation threads")
     parser.add_argument("--tokens", type=positive, default=128)
     delivery = parser.add_mutually_exclusive_group()
     delivery.add_argument("--stream", action="store_true", help="emit visible text as it arrives; metrics on stderr")
@@ -174,7 +180,7 @@ def main(argv=None):
     if args.evaluate and (args.stream or args.profile):
         parser.error("streaming options require --prompt-file")
     try:
-        with Session(args.backend, args.model, args.context, args.gpu_layers, args.timeout) as session:
+        with Session(args.backend, args.model, args.context, args.gpu_layers, args.timeout, args.threads) as session:
             if args.evaluate:
                 result = evaluate(session, args.tokens)
                 print(json.dumps(result, indent=2))
