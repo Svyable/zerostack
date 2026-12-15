@@ -21,6 +21,14 @@ STRING, ARRAY = 8, 9
 class Reader:
     def __init__(self, stream):
         self.stream = stream
+        position = stream.tell()
+        self.end = stream.seek(0, 2)
+        stream.seek(position)
+
+    def skip(self, size):
+        if size > self.end - self.stream.tell():
+            raise ValueError("truncated GGUF header")
+        self.stream.seek(size, 1)
 
     def take(self, size):
         data = self.stream.read(size)
@@ -36,7 +44,7 @@ class Reader:
         if size > limit:
             raise ValueError("GGUF string exceeds limit")
         if not keep:
-            self.stream.seek(size, 1)
+            self.skip(size)
             return None
         try:
             return self.take(size).decode("utf-8")
@@ -55,12 +63,15 @@ class Reader:
                 raise ValueError("unsupported or oversized GGUF array")
             store = keep and count <= KEEP_ARRAY
             if inner in SCALARS and not store:
-                self.stream.seek(count * struct.calcsize(SCALARS[inner]), 1)
+                self.skip(count * struct.calcsize(SCALARS[inner]))
                 return {"array_length": count}
             if inner not in SCALARS and inner != STRING:
                 raise ValueError("unknown GGUF array type")
-            items = [self.value(inner, keep=store) for _ in range(count)]
-            return items if store else {"array_length": count}
+            if store:
+                return [self.value(inner) for _ in range(count)]
+            for _ in range(count):
+                self.value(inner, keep=False)
+            return {"array_length": count}
         raise ValueError("unknown GGUF value type")
 
 

@@ -50,6 +50,14 @@ class GGUFTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gguf.read_metadata(path)
 
+    def test_truncated_skipped_arrays_rejected(self):
+        # The final metadata entry must be checked even when its data is skipped.
+        for values in ([1] * 2000, ["token"] * 2000):
+            path = gguf_fixture.write(self.root / "truncated.gguf", {"array": values})
+            path.write_bytes(path.read_bytes()[:-1])
+            with self.subTest(element=type(values[0]).__name__), self.assertRaises(ValueError):
+                gguf.read_metadata(path)
+
     def test_recurrent_model_has_no_kv_estimate(self):
         meta = {"general.architecture": "mamba", "mamba.block_count": 4, "mamba.embedding_length": 256}
         path = gguf_fixture.write(self.root / "ssm.gguf", meta, padding=1024)

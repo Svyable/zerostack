@@ -138,7 +138,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(calculate("(2 + 3) ** 2 / 5"), 5.0)
         self.assertEqual(calculate("-7 // 2"), -4)
         for expression in ("__import__('os')", "a + 1", "2 ** 10000", "1/0", "[1] * 3",
-                           "9" * 201, "10.0 ** 400", "True + 1"):
+                           "9" * 201, "10.0 ** 400", "True + 1", "1e309", "1e308 * 2"):
             with self.subTest(expression=expression), self.assertRaises((ValueError, SyntaxError)):
                 calculate(expression)
 
