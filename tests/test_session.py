@@ -63,3 +63,40 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(fake.generate.call_count, len(CASES))
         self.assertTrue(result["quality"]["development_gate_pass"])
         self.assertFalse(result["network_isolation_verified"])
+
+
+class ChatTests(unittest.TestCase):
+    def running(self):
+        from zerostack.session import Session
+        session = Session.__new__(Session)
+        session.process = Mock()
+        session.process.poll.return_value = None
+        session.port, session.key, session.timeout, session.context = 1, "k", 1, 4096
+        return session
+
+    def test_schema_becomes_response_format(self):
+        session = self.running()
+        constraint = {"type": "object"}
+        with patch("zerostack.session.request", return_value=response()) as call:
+            session.chat([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                         16, constraint)
+        payload = call.call_args.args[4]
+        self.assertEqual(payload["response_format"],
+                         {"type": "json_schema", "json_schema": {"name": "zerostack", "schema": constraint}})
+        self.assertEqual(payload["temperature"], 0)
+        with patch("zerostack.session.request", return_value=response()) as call:
+            session.generate("plain", 16)
+        self.assertNotIn("response_format", call.call_args.args[4])
+
+    def test_messages_validated_before_any_request(self):
+        session = self.running()
+        bad = [[], [{"role": "tool", "content": "x"}], [{"role": "user", "content": 1}],
+               [{"role": "user", "content": "x", "name": "y"}],
+               [{"role": "user", "content": "x" * (256 * 1024 + 1)}]]
+        with patch("zerostack.session.request") as call:
+            for messages in bad:
+                with self.subTest(messages=str(messages)[:40]), self.assertRaises(ValueError):
+                    session.chat(messages, 16)
+            with self.assertRaises(ValueError):
+                session.chat([{"role": "user", "content": "x"}], 4096)
+            call.assert_not_called()

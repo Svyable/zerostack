@@ -98,6 +98,53 @@ jobs:
             test -z "$(ip -6 route show default)"
             exec runuser -u "$1" -- "${@:2}"
           ' _ "$(id -un)" "$python_path" -m zerostack.tune --bench "$bench" --model "$RUNNER_TEMP/smollm2.gguf" --threads 1,2 --gpu-layers 0 --prompt-tokens 64 --generation-tokens 32 --repeats 3 --max-cv 1 --budget-seconds 120 | tee qualification-results/tuning.json
+      - name: Run the agent loop over this repository's docs in isolated namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$PWD/.qualification-upstream/build/bin/llama-server"
+          python_path="$(command -v python)"
+          set +e
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip -4 route show)"
+            test -z "$(ip -6 route show default)"
+            exec runuser -u "$1" -- "${@:2}"
+          ' _ "$(id -un)" "$python_path" -m zerostack ask --backend "$backend" --model "$RUNNER_TEMP/smollm2.gguf" \
+            --root "$PWD/docs" --context 8192 --tokens 256 --max-steps 4 \
+            "What context depths does the performance policy recommend benchmarking?" > qualification-results/agent.json
+          code=$?
+          set -e
+          cat qualification-results/agent.json
+          # Exit 0 = answered, 1 = step limit reached. Both are valid mechanics; 2 is a harness failure.
+          test "$code" -le 1
+          python - <<'PY'
+          import json
+          result = json.load(open("qualification-results/agent.json"))
+          valid = [s for s in result["steps"] if s.get("action")]
+          assert result["steps"], "agent took no steps"
+          assert valid, "model produced no schema-valid decision"
+          assert result["answer_quality_verified"] is False
+          print("schema-valid decisions:", len(valid), "of", len(result["steps"]), "| stopped:", result["stopped"])
+          PY
+      - name: Measure throughput and write the laptop card
+        shell: bash
+        run: |
+          set -euo pipefail
+          bench="$PWD/.qualification-upstream/build/bin/llama-bench"
+          python_path="$(command -v python)"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip -4 route show)"
+            test -z "$(ip -6 route show default)"
+            exec runuser -u "$1" -- "${@:2}"
+          ' _ "$(id -un)" "$python_path" -m zerostack.benchmark --bench "$bench" --model "$RUNNER_TEMP/smollm2.gguf" \
+            --threads "$(nproc)" --prompt-tokens 256 --generation-tokens 64 --repeats 3 > qualification-results/bench.json
+          python -m zerostack card --benchmark qualification-results/bench.json --context 8192 | tee qualification-results/laptop-card.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

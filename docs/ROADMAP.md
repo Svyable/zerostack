@@ -15,9 +15,14 @@ The goal is a bastion of local intelligence, not a promise of universal compatib
 - [ ] Benchmark latency, tokens/sec, peak memory, energy and task accuracy against upstream llama.cpp on identical model/quantization/hardware.
 
 ## 0.3 — private intelligence workspace
-- [ ] Desktop UI, portable local memory and user-controlled document indexing, data export and deletion.
-- [ ] Loopback-only API with authentication and request limits. Explicit permission for tools and no execution of model-generated commands by default.
-- [ ] Offline task evaluation and model recommendation based on measured hardware limits.
+- [x] Read-only hardware profile (memory, CPU features, GPUs) with no subprocess or network.
+- [x] GGUF metadata reader and memory-fit estimate before loading weights; generic tier planner.
+- [x] User-controlled folder indexing (BM25) with saved-index export; deletion is deleting the file.
+- [x] Authenticated loopback-only session. Permissioned tool loop (search, read, calculate) with schema-constrained decisions, grounded citations and no execution of model-generated commands.
+- [x] Laptop card separating measured throughput from estimates; produced in CI on the runner.
+- [ ] Desktop UI and portable local memory.
+- [ ] Request limits and streaming in the session; embeddings retrieval as an optional upgrade over BM25.
+- [ ] Held-out task evaluation of the agent loop with real 3–30B models on real laptops, published per device.
 
 ## 0.4 — independent optimization
 - [ ] Evaluate llm.asm kernels on supported x86-64 targets; preserve MIT notices and pinned provenance if incorporated.

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeroStack</title>
+<meta name="description" content="ZeroStack is an open, local-first intelligence harness: hardware-aware model sizing, a loopback-only runtime, a permissioned tool-use agent and retrieval over your own files. Measured claims only.">
+<style>
+:root {
+  --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d1f; --muted: #5d6469; --line: #dedbd2;
+  --accent: #0d6e5f; --accent-soft: #dcefe9; --warn: #9a5b00; --no: #a1352d; --code: #f0eee8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111416; --panel: #181c1f; --ink: #e9ecee; --muted: #9aa3a9; --line: #2a3034;
+    --accent: #4fc3ab; --accent-soft: #163a33; --warn: #e2a64a; --no: #ef7f74; --code: #1f2427;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111416; --panel: #181c1f; --ink: #e9ecee; --muted: #9aa3a9; --line: #2a3034;
+  --accent: #4fc3ab; --accent-soft: #163a33; --warn: #e2a64a; --no: #ef7f74; --code: #1f2427;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 0 16px 64px; }
+header { padding: 56px 0 24px; }
+.tag { display: inline-block; font-size: 13px; color: var(--warn); border: 1px solid var(--warn);
+  border-radius: 999px; padding: 2px 10px; margin-bottom: 16px; }
+h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.05; margin: 0 0 16px; letter-spacing: -0.02em; }
+h2 { font-size: 24px; margin: 48px 0 12px; letter-spacing: -0.01em; }
+p.lede { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0; }
+a { color: var(--accent); }
+pre, code { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+  overflow-x: auto; margin: 12px 0; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.grid .panel h3 { margin: 0 0 6px; font-size: 16px; }
+.grid .panel p { margin: 0; color: var(--muted); font-size: 15px; }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-bottom: 16px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+input, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; min-width: 120px; }
+.result { font-size: 18px; margin: 4px 0 14px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; }
+td.fit { color: var(--accent); }
+td.no { color: var(--no); opacity: 0.8; }
+td.best { background: var(--accent-soft); font-weight: 600; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.flow span { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+.flow i { color: var(--muted); font-style: normal; }
+.small { font-size: 14px; color: var(--muted); }
+footer { margin-top: 56px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <span class="tag">Developer preview</span>
+  <h1>The intelligence already in your laptop.</h1>
+  <p class="lede">ZeroStack is an open, local-first harness that sizes a model to your machine, runs it
+  on a loopback-only server, and lets it search your own files with tools you permit. No account, no
+  telemetry, no cloud fallback. Every claim here is either measured or labeled as an estimate.</p>
+</header>
+
+<section>
+  <h2>Get running</h2>
+  <p>Python 3.10+ and no Python dependencies. Bring a trusted
+  <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> build and a GGUF model you have verified.</p>
+<pre><code>git clone https://github.com/Svyable/zerostack && cd zerostack
+python -m zerostack hardware                 # what this machine is
+python -m zerostack plan --context 8192      # what it could run (estimate)
+python -m zerostack fit --model model.gguf   # will this exact file fit?
+python -m zerostack ask --backend llama-server --model model.gguf \
+    --root ~/notes "When is my Lisbon flight?"</code></pre>
+</section>
+
+<section>
+  <h2>What fits on your machine?</h2>
+  <div class="panel">
+    <div class="controls">
+      <label>Total memory (GiB)<input id="ram" type="number" min="1" max="1024" step="1" value="16"></label>
+      <label>Context tokens
+        <select id="ctx"><option>4096</option><option selected>8192</option><option>16384</option><option>32768</option><option>65536</option></select>
+      </label>
+      <label>KV cache
+        <select id="kv"><option value="f16" selected>f16</option><option value="q8_0">q8_0</option><option value="q4_0">q4_0</option></select>
+      </label>
+    </div>
+    <p class="result" id="answer">Loading…</p>
+    <div class="table-wrap"><table id="table" aria-live="polite"></table></div>
+    <p class="small">Estimate for generic dense models: weights from average bits per weight, a KV cache
+    from a typical grouped-query attention shape, and a runtime margin. ZeroStack keeps
+    max(4 GiB, 25%) of memory for the OS and your apps. For an exact file, run
+    <code>zerostack fit</code>, which reads the model's own GGUF metadata. Measured peak memory from a
+    real run always outranks this table.</p>
+  </div>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <div class="flow" aria-label="Pipeline">
+    <span>hardware</span><i>→</i><span>fit &amp; plan</span><i>→</i><span>loopback llama-server</span><i>→</i>
+    <span>agent loop</span><i>→</i><span>search · read · calculate</span><i>→</i><span>cited answer</span>
+  </div>
+  <div class="grid" style="margin-top:16px">
+    <div class="panel"><h3>Hardware, read-only</h3><p>Memory, CPU features and GPUs from OS interfaces. No subprocess, no network, null when unknown.</p></div>
+    <div class="panel"><h3>Sizing before download</h3><p>Reads GGUF headers without touching weights, then estimates weights, KV cache and margin at your context.</p></div>
+    <div class="panel"><h3>Owned, authenticated runtime</h3><p>Starts llama-server on 127.0.0.1 with an ephemeral key, checks readiness, and stops it on exit.</p></div>
+    <div class="panel"><h3>Permissioned tools</h3><p>The model picks one schema-constrained action per step. It never supplies a file path and nothing it writes is executed.</p></div>
+    <div class="panel"><h3>Your files, cited</h3><p>BM25 over a folder you choose. Citations are kept only if the model actually saw that source.</p></div>
+    <div class="panel"><h3>Evidence first</h3><p>Model choice ranks measured quality before speed, and never picks a model that failed the quality floor.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Measured, estimated, not claimed</h2>
+  <div class="table-wrap"><table>
+    <tr><th>What</th><th>Status</th><th>Where</th></tr>
+    <tr><td>Wrapper and harness tests on Linux, Windows, macOS (x64 and ARM64)</td><td class="fit">Measured in CI</td><td>Portable wrapper tests</td></tr>
+    <tr><td>Real token generation, Linux CPU, inside a network namespace with only loopback</td><td class="fit">Measured in CI</td><td>Real model qualification</td></tr>
+    <tr><td>Agent loop makes schema-valid tool calls against a real model</td><td class="fit">Measured in CI</td><td>Real model qualification</td></tr>
+    <tr><td>Prefill and decode tokens/s on the CI runner</td><td class="fit">Measured in CI</td><td>Laptop card in the run summary</td></tr>
+    <tr><td>Which model sizes fit a given memory budget</td><td style="color:var(--warn)">Estimated</td><td><code>plan</code>, <code>fit</code>, this page</td></tr>
+    <tr><td>Answer quality of any model, frontier-level intelligence</td><td class="no">Not claimed</td><td>CI uses a 135M smoke model</td></tr>
+    <tr><td>Network sandboxing, security certification</td><td class="no">Not claimed</td><td>Use OS-level controls</td></tr>
+  </table></div>
+</section>
+
+<footer>
+  Apache-2.0. Source, roadmap and security policy on
+  <a href="https://github.com/Svyable/zerostack">GitHub</a>. This page loads no third-party scripts, fonts or trackers.
+</footer>
+</main>
+<script type="module">
+import { plan, budgetFromTotal, GIB } from "./fit.mjs";
+const ram = document.getElementById("ram"), ctx = document.getElementById("ctx"), kv = document.getElementById("kv");
+const table = document.getElementById("table"), answer = document.getElementById("answer");
+const gib = (b) => (b / GIB).toFixed(1);
+function cell(tag, text, cls) { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; }
+function render() {
+  const total = Math.max(1, Number(ram.value) || 1) * GIB;
+  const budget = budgetFromTotal(total);
+  table.replaceChildren();
+  if (budget <= 0) { answer.textContent = "Nothing left after the OS reserve."; return; }
+  const result = plan(budget, Number(ctx.value), kv.value);
+  const best = result.recommended;
+  answer.textContent = best
+    ? `${gib(budget)} GiB for inference. Largest tier that fits: ${best.tier} at ${best.quant}.`
+    : `${gib(budget)} GiB for inference. Even the 1B tier does not fit at this context.`;
+  const quants = [...new Set(result.rows.map((r) => r.quant))];
+  const head = document.createElement("tr");
+  head.append(cell("th", "Tier"), ...quants.map((q) => cell("th", q)));
+  table.append(head);
+  for (const tier of [...new Set(result.rows.map((r) => r.tier))]) {
+    const tr = document.createElement("tr");
+    tr.append(cell("td", tier));
+    for (const r of result.rows.filter((x) => x.tier === tier)) {
+      const isBest = best && best.tier === r.tier && best.quant === r.quant;
+      tr.append(cell("td", `${r.fits ? "fits" : "no"} · ${gib(r.estimated_total_bytes)} GiB`, isBest ? "best" : r.fits ? "fit" : "no"));
+    }
+    table.append(tr);
+  }
+}
+for (const el of [ram, ctx, kv]) el.addEventListener("input", render);
+render();
+</script>
+<noscript>The calculator needs JavaScript; <code>python -m zerostack plan</code> gives the same numbers.</noscript>
+</body>
+</html>
